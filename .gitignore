@@ -1,0 +1,19 @@
+.DS_Store
+.obsidian/workspace*
+
+# Runtime artifacts (heartbeats, logs) from scripts + hooks
+.audit/*
+!.audit/snapshots/
+!.audit/snapshots/**
+
+# Python bytecode caches (transient)
+.scripts/__pycache__/
+
+# Personal images at vault root (not notes)
+/selfie-*
+
+# gh-aw compile byproduct; not adopted (would add a new Actions workflow)
+/.github/workflows/agentics-maintenance.yml
+
+# interrupted atomic writes
+*.tmp

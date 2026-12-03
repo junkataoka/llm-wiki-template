@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# pre-commit — syntax smoke on staged shell scripts (blocking).
+# Installed via core.hooksPath (install_hooks.sh), so it runs in any repo using it.
+
+# Gate 0: syntax smoke on staged shell scripts. BLOCKING — a script that
+# fails to parse silently kills its scheduled loop with no one watching.
+# Fast: parse only. Runtime failures surface via wiki_heartbeat.sh instead.
+syntax_fail=0
+while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    if ! /bin/bash -n "$f" 2>/tmp/wiki-precommit-syntax.err; then
+        printf 'pre-commit: bash -n failed: %s\n' "$f" >&2
+        cat /tmp/wiki-precommit-syntax.err >&2
+        syntax_fail=1
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACM -- '.scripts/*.sh' '.githooks/*')
+[ "$syntax_fail" -eq 0 ] || exit 1
+
+exit 0

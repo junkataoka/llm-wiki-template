@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# post-commit — Loop 2 mechanical half (session log)
+#
+# Appends metadata about "notable" commits to .wiki/sessions/ so the team
+# has a durable, greppable record of what changed and why. This is the
+# mechanical half — no interpretation, no AI, just facts.
+#
+# The judgment half (writing WHY this mattered, what to remember) is a
+# separate task an engineer or agent does before the context is lost.
+# See AGENTS.md § Loop 2 for the split.
+#
+# Trigger heuristics (skip trivial commits):
+#   - Merge commits: skip (the merged commits will be logged individually)
+#   - Commit message starts with wip:/tmp:/fixup!/squash!: skip
+#   - Fewer than 3 files changed AND message shorter than 30 chars: skip
+#   - Everything else: log
+#
+# Output: .wiki/sessions/YYYY-MM-DD-<sha7>-<slug>.md
+# The .wiki/ directory is gitignored (see install.sh).
+#
+# Retract: rm .githooks/post-commit && git config --unset core.hooksPath
+set -euo pipefail
+
+# Only run in the repo root (skip if invoked from a submodule/worktree edge case)
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
+[ -z "$REPO_ROOT" ] && exit 0
+cd "$REPO_ROOT"
+
+# Skip merge commits
+if [ -n "$(git rev-parse -q --verify HEAD^2 2>/dev/null)" ]; then
+    exit 0
+fi
+
+SHA=$(git rev-parse HEAD)
+SHA7=$(git rev-parse --short=7 HEAD)
+MSG=$(git log -1 --pretty=%s)
+BODY=$(git log -1 --pretty=%b)
+AUTHOR=$(git log -1 --pretty='%an <%ae>')
+DATE=$(git log -1 --pretty=%cI)
+DAY=$(git log -1 --pretty=%cs)  # YYYY-MM-DD
+FILES=$(git log -1 --name-only --pretty= | grep -c . || echo 0)
+STATS=$(git log -1 --shortstat --pretty='' | tail -1 | sed 's/^ *//')
+
+# Skip WIP / fixup / squash commits
+case "$MSG" in
+    wip:*|WIP:*|tmp:*|TMP:*|fixup!*|squash!*)
+        exit 0
+        ;;
+esac
+
+# Skip trivial commits (few files AND short message)
+if [ "$FILES" -lt 3 ] && [ ${#MSG} -lt 30 ]; then
+    exit 0
+fi
+
+# Slug: first 5 words of subject, lowercased, non-alnum → -, truncated
+SLUG=$(echo "$MSG" \
+    | tr '[:upper:]' '[:lower:]' \
+    | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' \
+    | cut -d- -f1-5 \
+    | cut -c1-40)
+[ -z "$SLUG" ] && SLUG="commit"
+
+OUT_DIR=".wiki/sessions"
+mkdir -p "$OUT_DIR"
+OUT_FILE="$OUT_DIR/$DAY-$SHA7-$SLUG.md"
+
+# Don't overwrite (shouldn't happen; SHA7 collision would be pathological)
+[ -e "$OUT_FILE" ] && exit 0
+
+# Write the mechanical half. Frontmatter fields match AGENTS.md conventions.
+{
+    printf '%s\n' '---'
+    printf 'title: "%s"\n' "$MSG"
+    printf 'author: %s\n' "$(git config user.name)"
+    printf 'date: "%s"\n' "$DATE"
+    printf 'sha: %s\n' "$SHA"
+    printf 'files_changed: %s\n' "$FILES"
+    printf 'stats: "%s"\n' "$STATS"
+    printf 'tags:\n  - session\n  - auto\n'
+    printf '%s\n\n' '---'
+    printf '# %s\n\n' "$MSG"
+    if [ -n "$BODY" ]; then
+        printf '## Commit body\n\n%s\n\n' "$BODY"
+    fi
+    printf '## Changed files\n\n```\n'
+    git log -1 --stat --pretty=''
+    printf '```\n\n'
+    printf '## Notes\n\n'
+    printf '<!-- Loop 2 judgment half: fill in WHY this mattered, what to remember. -->\n'
+    printf '<!-- Delete this comment when done. If left blank for >30 days, this note -->\n'
+    printf '<!-- is a candidate for pruning during Loop 6 (harvest). -->\n'
+} > "$OUT_FILE"
+
+# Silent success — the whole point of post-commit is to not interrupt.
+exit 0

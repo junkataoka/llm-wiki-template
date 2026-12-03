@@ -1,0 +1,146 @@
+# ADR Evaluator — different-model second opinion
+#
+# Loop 4 (Optional): a scheduled second-opinion pass on architectural
+# decisions. Uses a DIFFERENT model than the one that wrote / reviewed
+# the ADR — the whole point is adversarial cross-checking (concept: §V.C
+# of the source vault).
+#
+# ACTIVATION:
+#   1. Rename this file to `adr-evaluator.yml` (drop the `.example`).
+#   2. Add a repo secret named `EVALUATOR_API_KEY` (Settings → Secrets).
+#   3. Choose your model provider by editing the "Call evaluator" step
+#      below (Anthropic, OpenAI, local Ollama, etc.).
+#   4. Commit and push. First run happens on next PR touching
+#      docs/decisions/ or at 03:00 UTC Sunday.
+#
+# STOP CONDITIONS (built in):
+#   - Comments are advisory. This workflow only POSTS comments — it never
+#     merges, approves, or requests changes. Humans decide.
+#   - No secrets ever get written into the ADR files themselves.
+#   - Fail-closed: on API error, posts a "could not evaluate" note.
+#
+# RETRACT: delete this file. Nothing else references it.
+
+name: ADR Evaluator
+
+on:
+  pull_request:
+    paths:
+      - "docs/decisions/**.md"
+  schedule:
+    # 03:00 UTC every Sunday — off-hours, low API cost
+    - cron: "0 3 * * 0"
+  workflow_dispatch:  # manual trigger for testing
+
+permissions:
+  contents: read
+  pull-requests: write  # to post comments on PRs
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # need previous commit for diff
+
+      - name: Identify changed ADR
+        id: adr
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD \
+              -- 'docs/decisions/*.md' | head -1)
+          else
+            # Scheduled / manual: pick the most recently modified ADR
+            CHANGED=$(ls -t docs/decisions/[0-9]*.md 2>/dev/null | head -1)
+          fi
+
+          if [ -z "$CHANGED" ]; then
+            echo "No ADR changed; nothing to evaluate."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "file=$CHANGED" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Call evaluator
+        if: steps.adr.outputs.skip == 'false'
+        id: eval
+        env:
+          EVALUATOR_API_KEY: ${{ secrets.EVALUATOR_API_KEY }}
+          ADR_FILE: ${{ steps.adr.outputs.file }}
+        run: |
+          # === EDIT THIS BLOCK for your model provider ===
+          #
+          # Example: Anthropic Claude
+          # RESPONSE=$(curl -sS https://api.anthropic.com/v1/messages \
+          #   -H "x-api-key: $EVALUATOR_API_KEY" \
+          #   -H "anthropic-version: 2023-06-01" \
+          #   -H "content-type: application/json" \
+          #   -d "$(jq -n --arg content "$(cat "$ADR_FILE")" '{
+          #     model: "claude-opus-4-5",
+          #     max_tokens: 1024,
+          #     messages: [{role: "user", content: "You are a skeptical senior engineer reviewing an ADR. Point out: (1) missing alternatives, (2) unstated assumptions, (3) consequences the author didn'\''t consider. Be specific. If the ADR is solid, say so. ADR:\n\n\($content)"}]
+          #   }')")
+          # VERDICT=$(echo "$RESPONSE" | jq -r '.content[0].text')
+          #
+          # Example: OpenAI GPT
+          # (same shape with different endpoint / schema)
+          #
+          # Example: local Ollama (self-hosted runner only)
+          # VERDICT=$(ollama run llama3.1 "$(cat "$ADR_FILE") ...")
+
+          # Placeholder — replace with a real call before renaming this file
+          VERDICT="**ADR Evaluator not yet configured.** Edit \`.github/workflows/adr-evaluator.yml\` and wire up your model API call. See comments in that file for examples."
+
+          # Persist for the next step (multi-line safe)
+          {
+            echo "verdict<<EVAL_EOF"
+            echo "$VERDICT"
+            echo "EVAL_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Post PR comment
+        if: |
+          steps.adr.outputs.skip == 'false' &&
+          github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const verdict = `${{ steps.eval.outputs.verdict }}`;
+            const file = `${{ steps.adr.outputs.file }}`;
+            const body = [
+              `## ADR Evaluator (second opinion)`,
+              ``,
+              `Reviewing: \`${file}\``,
+              ``,
+              `> This is an **automated, advisory** comment from a`,
+              `> different-model evaluator. Treat it as one more reviewer,`,
+              `> not authoritative. Humans decide.`,
+              ``,
+              verdict,
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });
+
+      - name: Write scheduled verdict to log
+        if: |
+          steps.adr.outputs.skip == 'false' &&
+          github.event_name != 'pull_request'
+        run: |
+          # For scheduled/manual runs there's no PR to comment on.
+          # Log to the Actions run summary so humans can find it.
+          {
+            echo "## ADR Evaluator (scheduled)"
+            echo ""
+            echo "Reviewed: \`${{ steps.adr.outputs.file }}\`"
+            echo ""
+            echo "${{ steps.eval.outputs.verdict }}"
+          } >> "$GITHUB_STEP_SUMMARY"

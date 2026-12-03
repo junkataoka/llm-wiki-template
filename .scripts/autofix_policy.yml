@@ -1,0 +1,25 @@
+# autofix_policy.yml — action contracts for wiki_autofix.sh (the wiki's SRE agent).
+# Hands-off: the only human signal is `git revert` of an [autofix] commit.
+# Tiers: T0 off · T1 propose only (logged; optional --approve) · T2 act+notify (report §8) · T3 act, audit only.
+# Demote = automatic on reverts → .inbox/tier_overrides.json; restores itself after cooloff_days.
+# Promote = reviewed commit editing this file. Optional shunt: .inbox/MODE = act | suggest | off.   See [[concepts/authority-tiers]], [[concepts/action-contract]].
+version: 1
+deny_paths: [meetings/, worknotes/, papers/, journal/, daily/, attachments/, data/,
+             templates/, retro/, AGENTS.md, .scripts/, .githooks/, .github/, .inbox/report.md]
+protect_headroom_markers: true
+demotion: {window_days: 90, min_samples: 3, max_revert_rate: 0.2, cooloff_days: 30}
+
+# per action: tier, max_per_run, scope (allowed path prefixes), success (report check that should clear)
+actions:
+  rerun_job:                 {tier: T3, max_per_run: 5,  scope: [],                 success: "job gone from §1"}
+  add_frontmatter:           {tier: T3, max_per_run: 20, scope: [sessions/, concepts/, projects/], success: "file gone from §2"}
+  retarget_link:             {tier: T2, max_per_run: 15, scope: [""],               success: "link gone from §2"}
+  unlink:                    {tier: T2, max_per_run: 10, scope: [""],               success: "link gone from §2"}
+  delete_duplicate_autosave: {tier: T2, max_per_run: 5,  scope: [sessions/],        success: "duplicate gone from §2"}
+  index_orphan_concept:      {tier: T3, max_per_run: 10, scope: [concepts/README.md], success: "concept gone from §4"}
+  promote_concept:           {tier: T2, max_per_run: 2,  scope: [concepts/],        success: "file not reverted; human edits tracked §8"}
+  # wiki_curate.sh (LLM self-reports CONFIDENCE 0–1; below min_confidence or missing → proposed, note untouched)
+  archive_stale:             {tier: T3, max_per_run: 200, scope: [sessions/],       success: "gone from §5"}
+  curate_session:            {tier: T2, max_per_run: 15, scope: [sessions/], min_confidence: 0.6, success: "gone from §5"}
+  archive_trivial:           {tier: T2, max_per_run: 15, scope: [sessions/], min_confidence: 0.8, success: "gone from §5"}
+# Reversal for every action: `git revert <[autofix] sha>` (one commit per run; decisions.jsonl records the run_id).
