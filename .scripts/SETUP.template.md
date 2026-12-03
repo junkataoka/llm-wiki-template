@@ -12,15 +12,14 @@ gh auth login
 # GitHub Copilot CLI: https://docs.github.com/copilot/how-tos/set-up/install-copilot-cli
 ```
 
-## 2. Clone to `~/notes-md`
+## 2. Make your own private copy and clone it to `~/notes-md`
 
-The hooks expect this path.
+Your copy will hold your work notes, so keep it **private**. Don't push notes to the template.
 
 ```bash
-git clone <your-private-repo-url> ~/notes-md
+gh repo create <you>/notes-md --private --template junkataoka/llm-wiki-template
+git clone https://github.com/<you>/notes-md ~/notes-md   # hooks expect this path
 ```
-
-Make your copy a **private** repo. It will hold your work notes.
 
 ## 3. Install
 
