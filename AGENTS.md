@@ -11,7 +11,6 @@ updated: "2026-12-02T23:00"
 
 > Read this file first. It is the whole schema (v2, 2026-10-27).
 > Pattern: [Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f).
-> v1 machinery (evaluators, verdicts, queue, 63 scripts) lives in git tag `v1-final`.
 
 ## Purpose
 
@@ -118,5 +117,3 @@ The scripts are agents operating a production system (this vault); they follow
 
 Per-user values default to `$(id -un)`; override with `WIKI_AUTHOR` (frontmatter
 author), `WIKI_GH_USER` (push account), `WIKI_LABEL_USER` (launchd label).
-
-Restore v1: `git checkout v1-final -- .scripts .githooks .github AGENTS.md agents templates`.

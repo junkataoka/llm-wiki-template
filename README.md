@@ -48,8 +48,6 @@ improving. [AGENTS.md](AGENTS.md) is the full schema (≈90 lines).
 Every local job is wrapped by `wiki_heartbeat.sh`; failures surface at the next
 Copilot session start and in the report.
 
-v1 (evaluators, verdict ledger, queue, 63 scripts) is preserved at tag `v1-final`.
-
 ## Share with someone
 
 `.scripts/export_template.sh <dest>` creates a clean git repo containing only

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # wiki_maintain.sh — the ONE maintenance loop (v2).
 #
-# Replaces the v1 queue → evaluator → verdict → triage chain. Instead of
-# appending findings that each need grading + closing, this script OVERWRITES
+# Instead of appending findings that each need grading + closing, this script OVERWRITES
 # .inbox/report.md with the vault's CURRENT state. Fix the thing, and it is
 # gone on the next run — nothing to close, no verdict log.
 #
