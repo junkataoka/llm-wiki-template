@@ -53,7 +53,7 @@ date +%s > "$WIKI_ROOT/.audit/.last-session" 2>/dev/null || true
 if [ -d "$SESSION_CWD/.git" ] || git -C "$SESSION_CWD" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   REPO_ROOT="$(git -C "$SESSION_CWD" rev-parse --show-toplevel 2>/dev/null || echo "$SESSION_CWD")"
   (
-    "$WIKI_ROOT/.scripts/refresh_project_page.sh" "$REPO_ROOT" >/dev/null 2>>"$LOG" || true
+    VAULT="$WIKI_ROOT" "$WIKI_ROOT/.scripts/refresh_project_page.sh" "$REPO_ROOT" >/dev/null 2>>"$LOG" || true
     log "refreshed project page for $(basename "$REPO_ROOT")"
   ) &
   disown 2>/dev/null || true
@@ -71,26 +71,16 @@ fi
 # Detached (nohup, stdio closed) to stay within the 10s sessionEnd budget.
 # Idempotent: skips when target file exists with same content_hash.
 # Session id comes from the stdin payload (sessionId); COPILOT_AGENT_SESSION_ID
-# is not set in hook processes. Most-recent-dir is a last-resort fallback.
+# is not set in hook processes. Never guess another concurrent session's ID.
 SID="${IN_SID:-${COPILOT_AGENT_SESSION_ID:-}}"
-STATE_DIR=""
-if [ -n "$SID" ]; then
-  STATE_DIR="$HOME/.copilot/session-state/$SID"
-  [ -d "$STATE_DIR" ] || { log "session-state dir not found: $STATE_DIR"; STATE_DIR=""; }
-fi
-if [ -z "$STATE_DIR" ] && [ -d "$HOME/.copilot/session-state" ]; then
-  # Last resort: most-recently-modified session-state dir.
-  STATE_DIR="$(
-    find "$HOME/.copilot/session-state" -mindepth 1 -maxdepth 1 -type d \
-      -exec stat -f "%m %N" {} \; 2>/dev/null \
-      | sort -rn | head -1 | cut -d' ' -f2-
-  )"
-  [ -n "$STATE_DIR" ] && log "autosave: fallback to most-recent state dir $(basename "$STATE_DIR") (no session id)"
-fi
-if [ -n "$STATE_DIR" ] && [ -d "$STATE_DIR" ]; then
+STATE_DIR="${LLM_WIKI_SESSION_STATE_ROOT:-$HOME/.copilot/session-state}/$SID"
+if [[ "$SID" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && -d "$STATE_DIR" ]]; then
   # Detached from the hook's stdio so the CLI doesn't wait on / kill it.
   nohup bash -c '
-    OUT="$("$1/.scripts/autosave_copilot_session.sh" "$2" 2>>"$3")"; rc=$?
+    OUT="$(VAULT="$1" "$1/.scripts/autosave_copilot_session.sh" "$2" 2>>"$3")"; rc=$?
+    if [ "$rc" = 0 ] || [ "$rc" = 2 ]; then
+      rm -f "$1/.audit/pending-sessions/${2##*/}"
+    fi
     ts="$(date "+%Y-%m-%d %H:%M:%S")"
     case "$rc:$OUT" in
       0:skip:*) msg="autosave: skipped (idempotent) ${OUT#skip: }" ;;

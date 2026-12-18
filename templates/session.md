@@ -38,6 +38,12 @@ status: active
 | ----- | ---------- | --- |
 |       |            |     |
 
+## Verified
+
+<!-- How you checked the work actually works: the command/check you ran and what you observed, e.g. `pytest tests/x` → 12 passed. Only checks you actually ran. "- none" if unverified. -->
+
+-
+
 ## Rejected Approaches
 
 <!-- What was tried and abandoned, and why. -->

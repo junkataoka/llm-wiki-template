@@ -25,6 +25,17 @@ if [ ! -f "$AGENTS_MD" ]; then
   exit 0
 fi
 
+# Register only sessions that actually ran this hook. A missed sessionEnd
+# leaves the ID (never the prompt or cwd) for the next nightly sync.
+SID=""
+if [ ! -t 0 ]; then
+  SID="$(jq -r '(.sessionId // .session_id) | strings' 2>/dev/null || true)"
+fi
+SID="${SID:-${COPILOT_AGENT_SESSION_ID:-}}"
+if [[ "$SID" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]]; then
+  mkdir -p "$WIKI_ROOT/.audit/pending-sessions" && touch "$WIKI_ROOT/.audit/pending-sessions/$SID"
+fi
+
 CWD_BASE="$(basename "$PWD")"
 PROJECT_PAGE="$WIKI_ROOT/projects/${CWD_BASE}.md"
 
@@ -103,8 +114,7 @@ fi
 # session in this dir/repo is surfaced, not just the ones the user remembered
 # to distill. Fast: ~1s cold, ~100ms warm, over ~1000 fixed-schema YAML files.
 #
-# Skips the current session via $COPILOT_AGENT_SESSION_ID (set by Copilot for
-# hooks). Silent when there are no matches or session-state/ is absent.
+# Skip the current session using the hook payload ID.
 SESSION_STATE_ROOT="${LLM_WIKI_SESSION_STATE_ROOT:-$HOME/.copilot/session-state}"
 if [ -d "$SESSION_STATE_ROOT" ]; then
   # Detect current repo from git origin (empty when not in a git repo).
@@ -134,7 +144,7 @@ if [ -d "$SESSION_STATE_ROOT" ]; then
         SESS_ID="$(basename "$(dirname "$wsf")")"
         # Skip the current session; Copilot writes workspace.yaml before the
         # sessionStart hook fires, so it would otherwise show up as a match.
-        [ "$SESS_ID" = "${COPILOT_AGENT_SESSION_ID:-}" ] && continue
+        [ "$SESS_ID" = "$SID" ] && continue
         awk -v sid="$SESS_ID" '
           /^name: / {
             sub(/^name: */, "")

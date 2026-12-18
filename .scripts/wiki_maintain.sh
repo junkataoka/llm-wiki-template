@@ -85,7 +85,9 @@ for p in files:
                 and not re.search(r'^status:\s*archived', head, re.M)):
             uncurated.append(rel)
         ms = re.search(r'^session_id:\s*"?([^"\n]+)"?', head, re.M)
-        if ms and ms.group(1).strip(): sids[ms.group(1).strip()].append(rel)
+        # Continuation notes (`continues:`) legitimately share their parent's session_id.
+        if ms and ms.group(1).strip() and not re.search(r'^continues:', head, re.M):
+            sids[ms.group(1).strip()].append(rel)
     me = rel[:-3]
     for c in re.findall(r'\[\[concepts/([^\]|#]+)', text):
         if 'concepts/' + c != me: inbound[c] += 1

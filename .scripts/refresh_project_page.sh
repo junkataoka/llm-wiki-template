@@ -109,6 +109,10 @@ if [[ ! -f "$OUT" ]]; then
 <!-- llm-wiki:auto-start section=docs -->
 <!-- llm-wiki:auto-end section=docs -->
 
+## Run / verify
+
+<!-- agent: exact build / run / test commands you verified, newest first: `cmd` — what it checks (YYYY-MM-DD) -->
+
 ## Recent Decisions
 
 <!-- agent: distill decisions from git log + sessions/ here -->
@@ -118,6 +122,22 @@ if [[ ! -f "$OUT" ]]; then
 <!-- agent: things future-you should know about this repo -->
 EOF
   echo "  scaffolded new page" >&2
+fi
+
+# --- ensure hand-written "Run / verify" section ------------------------------
+# The init.sh analogue (Anthropic, "Effective harnesses for long-running
+# agents"): verified commands, injected at session start with this page so
+# agents don't rediscover how to build/test. Hand-written; never regenerated.
+if [[ -f "$OUT" ]] && ! grep -q '^## Run / verify' "$OUT"; then
+  python3 - "$OUT" <<'PY'
+import sys
+p = sys.argv[1]; t = open(p, encoding='utf-8').read()
+sec = ("## Run / verify\n\n<!-- agent: exact build / run / test commands you verified, "
+       "newest first: `cmd` — what it checks (YYYY-MM-DD) -->\n\n")
+i = t.find('\n## Recent Decisions')
+t = t[:i+1] + sec + t[i+1:] if i >= 0 else t.rstrip('\n') + '\n\n' + sec
+open(p, 'w', encoding='utf-8').write(t)
+PY
 fi
 
 # --- repair missing frontmatter (D70) -----------------------------------

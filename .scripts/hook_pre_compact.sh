@@ -31,7 +31,7 @@ You are about to lose full session detail to a compaction summary. If this sessi
 
 1. Pick a kebab-case topic slug that captures the main thread of the session (e.g. \`flaky-auth-test-fix\`, \`loop-engineering-hooks\`).
 2. Run: \`${WIKI_ROOT}/.scripts/save_session.sh <slug>\` — scaffolds the note.
-3. **Immediately edit the created file** and fill in: Context, Decisions, Learnings, Errors + Fixes, Rejected Approaches, Open Questions from your still-hot memory. Leave sections empty only if genuinely nothing to say.
+3. **Immediately edit the created file** and fill in: Context, Decisions, Learnings, Errors + Fixes, Verified (checks you actually ran + result), Rejected Approaches, Open Questions from your still-hot memory. Leave sections empty only if genuinely nothing to say.
 4. If you noticed the wiki schema (AGENTS.md) felt wrong at any point, note it under Schema Friction — that feeds Loop 4 (Reflect).
 5. If the current cwd is a git repo, refresh the project page too: \`${WIKI_ROOT}/.scripts/refresh_project_page.sh\`
 

@@ -49,8 +49,15 @@ if [ "$DRY" -eq 1 ]; then
     exit 0
 fi
 
+# Recover missed sessionEnd saves before staging. Keep syncing other notes
+# on failure; the separate heartbeat surfaces retries at session start.
+if [ -z "${LLM_WIKI_HOOKS_OFF:-}" ]; then
+    "$WIKI_ROOT/.scripts/wiki_heartbeat.sh" run catchup 50 -- \
+        python3 "$WIKI_ROOT/.scripts/catchup_sessions.py" "$WIKI_ROOT" || echo "[autocommit] catch-up failed" >&2
+fi
+
 # Refresh the vault's own project page here (post-commit skips the vault).
-"$WIKI_ROOT/.scripts/refresh_project_page.sh" "$WIKI_ROOT" >/dev/null 2>&1 || true
+VAULT="$WIKI_ROOT" "$WIKI_ROOT/.scripts/refresh_project_page.sh" "$WIKI_ROOT" >/dev/null 2>&1 || true
 
 git add -A -- "${EXISTING[@]}"
 if git diff --cached --quiet; then
