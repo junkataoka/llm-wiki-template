@@ -37,8 +37,13 @@ improving. [AGENTS.md](AGENTS.md) is the full schema (≈90 lines).
 
 ## Automation
 
-- **Copilot hooks** (`~/.copilot/hooks/llm-wiki.json`): sessionStart injects context;
-  sessionEnd autosaves + refreshes the project page.
+- **Copilot hooks** (`~/.copilot/hooks/llm-wiki.json`): `sessionStart` injects context
+  and registers the session ID in the local, Git-ignored `.audit/pending-sessions/`
+  directory. `sessionEnd` autosaves and refreshes the project page.
+- **Missed saves:** Before staging notes, nightly and manual sync check registered
+  sessions idle for at least an hour. If no note has that session ID, sync saves
+  the latest checkpoint or, after at least three human prompts by default, a
+  transcript digest. This can include an open session. `--dry-run` skips recovery.
 - **launchd** (`install_schedules.sh --install`): nightly 23:30 digest + git
   sync; weekly Sun 03:00 maintenance report. Missed runs fire on wake.
 - **GitHub Actions** (`.github/workflows/wiki-evolve.md`, gh-aw): monthly draft

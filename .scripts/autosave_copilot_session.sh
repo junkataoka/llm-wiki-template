@@ -14,11 +14,13 @@
 #   Collisions on same day get -<short-id> suffix.
 #
 # Idempotency:
-#   - If the target file already exists AND embeds the current checkpoint's
-#     content hash in its frontmatter, skip.
-#   - If the file exists for the same session_id and is still uncurated
-#     (autosave marker line intact), update it in place.
-#   - Otherwise (human-curated or different session), write a -vN copy.
+#   - Notes are matched by session_id across sessions/ (a renamed session
+#     changes the slug, so the filename alone is not enough).
+#   - Any note for this session already embeds the content hash → skip.
+#   - An uncurated note (autosave marker intact) exists → update it in place.
+#   - Only curated notes exist → write `<today>-copilot-<slug>-cont.md` with
+#     `continues: "[[sessions/<parent>]]"` (lint allows the shared session_id).
+#   - No note for this session but the path is taken → write a -vN copy.
 #     Never clobber curated notes.
 #
 # Body:
@@ -77,8 +79,8 @@ MODE="checkpoint"
 LATEST_CHECKPOINT=""
 if [[ ${#CHECKPOINT_FILES[@]} -eq 0 ]]; then
   PROMPT_COUNT=0
-  if [[ -f "$EVENTS_FILE" ]] && command -v jq >/dev/null 2>&1; then
-    PROMPT_COUNT="$(jq -Rr "$JQ_HUMAN | 1" "$EVENTS_FILE" 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -f "$EVENTS_FILE" ]]; then
+    PROMPT_COUNT="$(jq -Rr "$JQ_HUMAN | 1" "$EVENTS_FILE" | wc -l | tr -d ' ')" || exit 1
   fi
   # No substantive work — silent no-op, not an error
   (( PROMPT_COUNT >= MIN_PROMPTS )) || exit 2
@@ -164,8 +166,44 @@ CONTENT_HASH="$(printf '%s' "$LATEST_BODY" | shasum -a 256 2>/dev/null | awk '{p
 BASE="$DATE-copilot-$SLUG"
 OUT="$VAULT/sessions/$BASE.md"
 
+# Notes already holding this session_id (the session may have been renamed since,
+# so the slug-derived $OUT alone can miss them).
+CONTINUES=""; SAME_SID=""
+if [[ $STDOUT -eq 0 ]]; then
+  SAME_SID="$(grep -l "^session_id: \"$SESSION_ID\"$" "$VAULT"/sessions/*.md 2>/dev/null)"
+  if [[ -n "$SAME_SID" ]]; then
+    if [[ -n "${WIKI_CATCHUP:-}" ]]; then
+      echo "skip: session $SESSION_ID already has a note"
+      exit 0
+    fi
+    if grep -l "^copilot_content_hash: \"$CONTENT_HASH\"$" $SAME_SID >/dev/null 2>&1; then
+      echo "skip: session $SESSION_ID already saved (same content_hash=$CONTENT_HASH)"
+      exit 0
+    fi
+    UNCURATED="$(grep -l "Curate or delete as needed" $SAME_SID 2>/dev/null | tail -1)"
+    if [[ -n "$UNCURATED" ]]; then
+      OUT="$UNCURATED"                       # still uncurated → update in place
+      CONTINUES="$(sed -n 's/^continues: "\(.*\)"$/\1/p' "$OUT" | head -1)"
+    else
+      # Curated already: write a linked continuation note instead of a duplicate.
+      PARENT_FILE="$(grep -L "^continues:" $SAME_SID 2>/dev/null | head -1)"
+      [[ -z "$PARENT_FILE" ]] && PARENT_FILE="$(printf '%s\n' "$SAME_SID" | head -1)"
+      PARENT="$(basename "$PARENT_FILE" .md)"
+      CONTINUES="[[sessions/$PARENT]]"
+      DATE="$(date +%Y-%m-%d)"
+      BASE="$DATE-copilot-$SLUG-cont"
+      OUT="$VAULT/sessions/$BASE.md"
+      n=2
+      while [[ -e "$OUT" ]]; do
+        OUT="$VAULT/sessions/$BASE-v$n.md"; n=$((n + 1))
+        [[ $n -gt 20 ]] && { echo "error: too many versions of $BASE" >&2; exit 1; }
+      done
+    fi
+  fi
+fi
+
 # Idempotency: if file exists AND embeds this content_hash, skip.
-if [[ -e "$OUT" && $STDOUT -eq 0 ]]; then
+if [[ -e "$OUT" && $STDOUT -eq 0 && -z "$SAME_SID" ]]; then
   if grep -q "^copilot_content_hash: \"$CONTENT_HASH\"$" "$OUT" 2>/dev/null; then
     echo "skip: $OUT (same content_hash=$CONTENT_HASH)"
     exit 0
@@ -229,6 +267,7 @@ cwd: "$CWD_FIELD"
 branch: "$BRANCH_FIELD"
 EOF
 )
+[[ -n "$CONTINUES" ]] && EXTRA_FM="$EXTRA_FM"$'\n'"continues: \"$CONTINUES\""
 
 # Build checkpoint index bullets from index.md (fallback to filename listing)
 CHECKPOINT_BULLETS=""
@@ -243,16 +282,20 @@ if [[ -f "$INDEX_FILE" ]]; then
 fi
 [[ -z "$CHECKPOINT_BULLETS" ]] && CHECKPOINT_BULLETS="- (no checkpoint index)"
 
+SAVE_REASON="on session close"
+[[ -n "${WIKI_CATCHUP:-}" ]] && SAVE_REASON="during idle-session catch-up"
 if [[ "$MODE" == "checkpoint" ]]; then
-  CONTEXT_LINE="**Auto-saved on session close.** This note captures the last preCompact checkpoint verbatim."
+  CONTEXT_LINE="**Auto-saved $SAVE_REASON.** This note captures the last preCompact checkpoint verbatim."
   LEARN_LINE="Latest checkpoint follows verbatim. Curate or delete as needed."
 else
-  CONTEXT_LINE="**Auto-saved on session close.** No checkpoint existed; this is a transcript digest (human prompts + final reply)."
+  CONTEXT_LINE="**Auto-saved $SAVE_REASON.** No checkpoint existed; this is a transcript digest (human prompts + final reply)."
   LEARN_LINE="Transcript digest follows. Curate or delete as needed."
 fi
 
 # Compose full note. Use printf via %s to avoid arg-parser tripping on lines
 # that begin with '-' (bash printf treats leading '-' after fmt as flags).
+TMP_NOTE="$(mktemp "$VAULT/.autosave.XXXXXX")" || exit 1
+trap 'rm -f "$TMP_NOTE"' EXIT
 {
   printf '%s\n' "$FM_HEAD"
   printf '%s\n' "$EXTRA_FM"
@@ -273,22 +316,24 @@ fi
   printf '%s\n' "$CHECKPOINT_BULLETS" ""
   printf '%s\n' "## Links" ""
   printf '%s\n' "- [[AGENTS]]"
+  [[ -n "$CONTINUES" ]] && printf '%s\n' "- Continues $CONTINUES"
   if [[ -n "$REPO" && "$REPO" != "unknown" ]]; then
     # Self-heal Loop 4: create the project page for git repos; never emit a
     # link to a page that doesn't exist (non-repo cwds like ~ or ~/Downloads).
     if [[ ! -f "$VAULT/projects/$REPO.md" && -n "$CWD_FIELD" && -d "$CWD_FIELD/.git" ]]; then
       "$VAULT/.scripts/refresh_project_page.sh" "$CWD_FIELD" >/dev/null 2>&1 || true
     fi
-    [[ -f "$VAULT/projects/$REPO.md" ]] && printf '%s\n' "- [[projects/$REPO]]"
+    if [[ -f "$VAULT/projects/$REPO.md" ]]; then
+      printf '%s\n' "- [[projects/$REPO]]"
+    fi
   fi
-} > /tmp/autosave-session.$$.md
+} > "$TMP_NOTE" || exit 1
 
 if [[ $STDOUT -eq 1 ]]; then
-  cat /tmp/autosave-session.$$.md
-  rm -f /tmp/autosave-session.$$.md
+  cat "$TMP_NOTE"
   exit 0
 fi
 
-mkdir -p "$(dirname "$OUT")"
-mv /tmp/autosave-session.$$.md "$OUT"
+mkdir -p "$(dirname "$OUT")" || exit 1
+mv "$TMP_NOTE" "$OUT" || exit 1
 echo "$OUT"

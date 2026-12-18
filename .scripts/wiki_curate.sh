@@ -111,6 +111,9 @@ CONFIDENCE: <0.0-1.0>   (how sure you are this curation is faithful to the note 
 - <reusable fact, command, or pattern>   (or "- none")
 ## Gotchas
 - <pitfall to avoid next time>   (or "- none")
+## Verified
+- <check the note shows was actually run, and its observed result, e.g.
+  "`pytest tests/x` -> 12 passed"; never infer or invent one>   (or "- none")
 ## Corrections
 - <standing rule the USER stated or corrected the agent on, imperative, reusable
   in future sessions of this repo, e.g. "Put ADRs under docs/adr/, not docs/">

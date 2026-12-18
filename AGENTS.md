@@ -6,7 +6,7 @@ tags:
   - meta
   - schema
 created: "2026-07-01T00:00"
-updated: "2026-12-02T23:00"
+updated: "2026-12-18T16:00"
 ---
 
 > Read this file first. It is the whole schema (v2, 2026-10-27).
@@ -51,9 +51,9 @@ Each loop has a Trigger and a Stop. Add none without both.
 | # | loop | trigger | does | stop |
 |---|---|---|---|---|
 | 1 | Retrieve | Copilot `sessionStart` hook | inject this pointer, matching `projects/<repo>.md`, related notes, prior sessions, alarms, report summary | one pass per session |
-| 2 | Distill | `sessionEnd` hook (autosave) · agent at `preCompact` / user "save this session as `<slug>`" | `autosave_copilot_session.sh`; `save_session.sh <slug>` for the curated note | one note per session (re-saves update in place) |
+| 2 | Distill | `sessionEnd` hook (autosave) · agent at `preCompact` / user "save this session as `<slug>`" | `autosave_copilot_session.sh`; `save_session.sh <slug>` for the curated note | match by `session_id`; skip identical content, update uncurated notes, link changed content to a curated parent with `continues:` |
 | 3 | Project refresh | git `post-commit` in any repo · `sessionEnd` | `refresh_project_page.sh` regenerates Stack/Log of `projects/<repo>.md` | one page per commit |
-| 4 | Nightly sync | launchd `wiki-nightly` 23:30 (runs on wake if missed) | `daily_digest.sh` → `sessions/<date>-daily-digest.md`; `wiki_autocommit.sh` commits + pushes content dirs | one commit/push per night |
+| 4 | Nightly sync | launchd `wiki-nightly` 23:30 (runs on wake if missed) | `daily_digest.sh` → `sessions/<date>-daily-digest.md`; `wiki_autocommit.sh` recovers missing notes before committing and pushing content dirs | one pass over pending IDs, one commit/push per night |
 | 5 | Weekly maintain | launchd `wiki-weekly` Sun 03:00 · user "wiki report" | `wiki_curate.sh --limit 15` (LLM-curate newest autosaves, archive uncurated >30d, harvest Corrections → project-page Standing rules), `wiki_autofix.sh` (fix report items unattended: re-run failed jobs, add frontmatter, retarget/unlink broken links, drop duplicate autosaves, index orphan concepts, LLM-promote ≤2 concept candidates; one `[autofix]` commit — revert to undo), then `wiki_maintain.sh` → `.inbox/report.md`: loop alarms, lint, concept candidates, orphans, curation backlog, agent reach diff, raw intake, autofix trust. Every curate/autofix action is gated by `.scripts/autofix_policy.yml` (see **Governance**) | ≤15+2 LLM calls; ≤3 fix passes; one report per run (overwritten) |
 | 6 | Monthly evolve | GitHub Actions `wiki-evolve` 2nd 04:00 UTC (gh-aw) | one **draft PR**: `retro/YYYY/MM.md`, 0–2 concept promotions, optional small AGENTS.md edit | `max: 1` PR; noop if <3 new notes; human merges = GO |
 
@@ -84,6 +84,8 @@ The scripts are agents operating a production system (this vault); they follow
 ## Agent rules
 
 - Before non-trivial work: read the injected context; `grep -rli <kw> sessions concepts projects`.
+- When you find or verify a build / run / test command for a repo, add it to
+  `## Run / verify` in `projects/<repo>.md` (exact command + what it checks + date).
 - After substantive work: `save_session.sh <slug>`, fill Decisions/Learnings/Corrections,
   link related notes. Promote a theme to `concepts/` (`create_concept.sh <slug>`)
   when it recurs in ≥3 sessions.
@@ -102,6 +104,7 @@ The scripts are agents operating a production system (this vault); they follow
 | `autosave_copilot_session.sh` / `save_session.sh` | Loop 2 |
 | `refresh_project_page.sh` | Loop 3 (via `.githooks/post-commit`, `install_hooks.sh [--global]`) |
 | `daily_digest.sh` / `wiki_autocommit.sh [--dry-run]` | Loop 4 |
+| `catchup_sessions.py` | Loop 4: retry missing notes for hook-registered sessions idle for at least one hour; keep failures for the next sync |
 | `wiki_curate.sh [--limit N] [--dry-run] [--only <note>]` | Loop 5 — LLM curation + archive (`status: archived`), confidence-gated |
 | `wiki_maintain.sh [--print]` | Loop 5 |
 | `wiki_autofix.sh [--dry-run] [--no-llm] [--no-commit] [--approve a,b]` | Loop 5 — unattended fixes for report items, tier-gated |

@@ -139,3 +139,5 @@ check "report shows curation confidence" 'grep -q "^- curation confidence: 2 sco
 echo "autofix fixture: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] || { echo "--- last log:"; cat "$FX.log"; rm -f "$FX.log"; exit 1; }
 rm -f "$FX.log"
+
+python3 "$SRC/.scripts/test_catchup.py"
